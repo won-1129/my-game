@@ -221,17 +221,13 @@ document.addEventListener("keydown", (event) => {
     gameState = "playing";
     const controlKey = controlKeyMap[event.key] || controlKeyMap[event.key.toLowerCase()];
     if (controlKey) {
-      if (controlKey === "ArrowUp" && isOnGround) {
-        playerVelocityY = -jumpStrength;
-        isOnGround = false;
+      if (controlKey === "ArrowUp") {
+        jump();
       }
       keys[controlKey] = true;
     }
     if (event.key === " ") {
-      if (isOnGround) {
-        playerVelocityY = -jumpStrength;
-        isOnGround = false;
-      }
+      jump();
       keys.Space = true;
     }
     event.preventDefault();
@@ -288,17 +284,15 @@ document.addEventListener("keydown", (event) => {
 
   const controlKey = controlKeyMap[event.key] || controlKeyMap[event.key.toLowerCase()];
   if (controlKey) {
-    if (controlKey === "ArrowUp" && !keys.ArrowUp && isOnGround) {
-      playerVelocityY = -jumpStrength;
-      isOnGround = false;
+    if (controlKey === "ArrowUp" && !keys.ArrowUp) {
+      jump();
     }
     keys[controlKey] = true; // 방향키와 WASD의 눌림 상태를 저장합니다.
     event.preventDefault();
   }
   if (event.key === " ") {
-    if (!keys.Space && isOnGround) {
-      playerVelocityY = -jumpStrength;
-      isOnGround = false;
+    if (!keys.Space) {
+      jump();
     }
     keys.Space = true; // 스페이스바를 누른 상태를 저장합니다.
     event.preventDefault(); // 스페이스바의 페이지 스크롤을 막습니다.
@@ -365,6 +359,14 @@ function resetGame() {
   clouds[1].x = canvas.width * 0.58;
   clouds[2].x = canvas.width * 0.88;
   gameState = "playing";
+}
+
+// 바닥에 있을 때 위쪽으로 도약합니다.
+function jump() {
+  if (isOnGround) {
+    playerVelocityY = -jumpStrength;
+    isOnGround = false;
+  }
 }
 
 function drawCloud(cloud) {
@@ -637,40 +639,31 @@ function drawExplosions() {
   ctx.globalAlpha = 1;
 }
 
-function drawHealEffects() {
-  healEffects.forEach((effect) => {
-    const progress = effect.age / healEffectDuration;
+// 링 확장과 함께 위로 떠오르는 텍스트 이펙트를 그립니다.
+function drawFloatingTextEffect(effects, duration, ringColor, textColor, text) {
+  effects.forEach((effect) => {
+    const progress = effect.age / duration;
     ctx.globalAlpha = 1 - progress;
-    ctx.strokeStyle = "#20c957";
+    ctx.strokeStyle = ringColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(effect.x, effect.y, 6 + progress * 24, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = "#20c957";
+    ctx.fillStyle = textColor;
     ctx.font = "bold 18px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("+1", effect.x, effect.y - 12 - progress * 20);
+    ctx.fillText(text, effect.x, effect.y - 12 - progress * 20);
   });
   ctx.globalAlpha = 1;
   ctx.textAlign = "start";
 }
 
+function drawHealEffects() {
+  drawFloatingTextEffect(healEffects, healEffectDuration, "#20c957", "#20c957", "+1");
+}
+
 function drawShieldEffects() {
-  shieldEffects.forEach((effect) => {
-    const progress = effect.age / shieldEffectDuration;
-    ctx.globalAlpha = 1 - progress;
-    ctx.strokeStyle = "#90a4ae";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(effect.x, effect.y, 6 + progress * 24, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = "#b0bec5";
-    ctx.font = "bold 18px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("+보호막", effect.x, effect.y - 12 - progress * 20);
-  });
-  ctx.globalAlpha = 1;
-  ctx.textAlign = "start";
+  drawFloatingTextEffect(shieldEffects, shieldEffectDuration, "#90a4ae", "#b0bec5", "+보호막");
 }
 
 // 화면 왼쪽 위에 디버그 정보를 작은 글씨로 표시합니다.
@@ -814,6 +807,43 @@ function triggerGameOver() {
     }
   } else {
     isNewRecord = false;
+  }
+}
+
+// 플레이어가 장애물에 부딪혔을 때 대미지 및 무적 깜빡임을 적용합니다.
+function applyDamage(explosionX, explosionY) {
+  playSound(hitSound);
+  if (shields > 0) {
+    shields -= 1; // 장애물에 맞았을 때 생명보다 보호막이 먼저 깎입니다.
+  } else {
+    lives = Math.max(0, lives - 1);
+  }
+  playerHitFlashFrames = playerHitFlashDuration;
+  createExplosion(explosionX, explosionY);
+
+  if (lives === 0) {
+    triggerGameOver();
+  }
+}
+
+// 원형 아이템과 플레이어 사각형의 충돌 여부를 확인합니다.
+function checkCirclePlayerCollision(circleX, circleY, radius) {
+  const closestX = Math.max(playerX, Math.min(circleX, playerX + playerWidth));
+  const closestY = Math.max(playerY, Math.min(circleY, playerY + playerHeight));
+  const distanceX = circleX - closestX;
+  const distanceY = circleY - closestY;
+  return distanceX * distanceX + distanceY * distanceY <= radius * radius;
+}
+
+// 이펙트의 시간을 갱신하고 유지 시간이 지난 이펙트를 정리합니다.
+function updateEffects(effects, duration, deltaSeconds) {
+  effects.forEach((effect) => {
+    effect.age += deltaSeconds;
+  });
+  for (let index = effects.length - 1; index >= 0; index -= 1) {
+    if (effects[index].age >= duration) {
+      effects.splice(index, 1);
+    }
   }
 }
 
@@ -961,23 +991,12 @@ function gameLoop(timestamp) {
         playerHitFlashFrames === 0 &&
         checkCollision(playerHitbox, getEnemyHitbox(enemy))
       ) {
-        playSound(hitSound); // 충돌 효과음 재생
-        if (shields > 0) {
-          shields -= 1; // 장애물에 맞았을 때 생명보다 보호막이 먼저 깎입니다.
-        } else {
-          lives = Math.max(0, lives - 1);
-        }
-        playerHitFlashFrames = playerHitFlashDuration;
-        createExplosion(enemy.x, enemy.y);
+        applyDamage(enemy.x, enemy.y);
 
         if (fastObstacles.includes(enemy)) {
           fastObstacles.splice(fastObstacles.indexOf(enemy), 1);
         } else {
           resetObstacle(enemy);
-        }
-
-        if (lives === 0) {
-          triggerGameOver();
         }
       }
     });
@@ -1006,13 +1025,11 @@ function gameLoop(timestamp) {
       const recoveryItem = recoveryItems[index];
       recoveryItem.y += recoveryItem.speedY * deltaSeconds;
 
-      const closestX = Math.max(playerX, Math.min(recoveryItem.x, playerX + playerWidth));
-      const closestY = Math.max(playerY, Math.min(recoveryItem.y, playerY + playerHeight));
-      const distanceX = recoveryItem.x - closestX;
-      const distanceY = recoveryItem.y - closestY;
-      const touchesPlayer =
-        distanceX * distanceX + distanceY * distanceY <=
-        recoveryItemRadius * recoveryItemRadius;
+      const touchesPlayer = checkCirclePlayerCollision(
+        recoveryItem.x,
+        recoveryItem.y,
+        recoveryItemRadius,
+      );
 
       if (touchesPlayer) {
         playSound(lifeupSound); // 목숨 증가 아이템 획득 효과음 재생
@@ -1039,13 +1056,11 @@ function gameLoop(timestamp) {
       const shieldItem = shieldItems[index];
       shieldItem.y += shieldItem.speedY * deltaSeconds;
 
-      const closestX = Math.max(playerX, Math.min(shieldItem.x, playerX + playerWidth));
-      const closestY = Math.max(playerY, Math.min(shieldItem.y, playerY + playerHeight));
-      const distanceX = shieldItem.x - closestX;
-      const distanceY = shieldItem.y - closestY;
-      const touchesPlayer =
-        distanceX * distanceX + distanceY * distanceY <=
-        shieldItemRadius * shieldItemRadius;
+      const touchesPlayer = checkCirclePlayerCollision(
+        shieldItem.x,
+        shieldItem.y,
+        shieldItemRadius,
+      );
 
       if (touchesPlayer) {
         shields += 1; // 보호막을 먹으면 먹을수록 증가합니다.
@@ -1074,18 +1089,7 @@ function gameLoop(timestamp) {
         checkCollision(playerHitbox, student)
       ) {
         student.hit = true;
-        playSound(hitSound); // 충돌 효과음 재생
-        if (shields > 0) {
-          shields -= 1;
-        } else {
-          lives = Math.max(0, lives - 1);
-        }
-        playerHitFlashFrames = playerHitFlashDuration;
-        createExplosion(playerX + playerWidth / 2, playerY + playerHeight / 2);
-
-        if (lives === 0) {
-          triggerGameOver();
-        }
+        applyDamage(playerX + playerWidth / 2, playerY + playerHeight / 2);
       }
 
       // 화면 밖으로 완전히 벗어나면 학생 장애물 제거
@@ -1113,22 +1117,8 @@ function gameLoop(timestamp) {
         explosions.splice(index, 1);
       }
     }
-    healEffects.forEach((effect) => {
-      effect.age += deltaSeconds;
-    });
-    for (let index = healEffects.length - 1; index >= 0; index -= 1) {
-      if (healEffects[index].age >= healEffectDuration) {
-        healEffects.splice(index, 1);
-      }
-    }
-    shieldEffects.forEach((effect) => {
-      effect.age += deltaSeconds;
-    });
-    for (let index = shieldEffects.length - 1; index >= 0; index -= 1) {
-      if (shieldEffects[index].age >= shieldEffectDuration) {
-        shieldEffects.splice(index, 1);
-      }
-    }
+    updateEffects(healEffects, healEffectDuration, deltaSeconds);
+    updateEffects(shieldEffects, shieldEffectDuration, deltaSeconds);
 
     // 구름은 플레이 중에만 천천히 움직입니다.
     clouds.forEach((cloud) => {
