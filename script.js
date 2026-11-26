@@ -196,6 +196,22 @@ try {
   highScore = 0;
 }
 let isNewRecord = false; // 최고 점수를 새로 경신했는지 여부입니다.
+let isMobileMode = false; // 시작 전 선택한 플레이 모드 (true: 모바일 터치패드, false: PC 키보드)
+const modeButtons = {
+  pc: { x: 180, y: 345, width: 200, height: 68 },
+  mobile: { x: 420, y: 345, width: 200, height: 68 },
+}; // 시작 화면 모드 선택 버튼 영역입니다.
+const touchButtons = {
+  up: { x: 665, y: 440, width: 60, height: 58, active: false, label: "▲" },
+  left: { x: 600, y: 510, width: 60, height: 58, active: false, label: "◀" },
+  right: { x: 730, y: 510, width: 60, height: 58, active: false, label: "▶" },
+}; // 모바일 모드 시 화면 오른쪽 밑에 표시되는 불투명 회색 방향키 버튼들입니다.
+const muteButton = {
+  x: canvas.width - 122,
+  y: 12,
+  width: 108,
+  height: 32,
+}; // 화면 오른쪽 위 음소거 터치 버튼 영역입니다.
 let gameState = "start"; // 게임 진행 상태("start", "playing", "paused", "gameover")를 저장합니다.
 let lastFrameTime = 0; // 이전 프레임의 시간입니다.
 let pauseStartTime = 0; // 일시정지 시작 시각입니다.
@@ -215,8 +231,9 @@ document.addEventListener("keydown", (event) => {
     return;
   }
 
-  // 시작 화면에서 아무 키나 누르면 게임을 시작합니다.
+  // 시작 화면에서 아무 키나 누르면 게임을 시작합니다. (키보드로 시작 시 PC 모드)
   if (gameState === "start") {
+    isMobileMode = false;
     resetGame();
     gameState = "playing";
     const controlKey = controlKeyMap[event.key] || controlKeyMap[event.key.toLowerCase()];
@@ -309,13 +326,185 @@ document.addEventListener("keyup", (event) => {
   }
 });
 
-// 시작 화면에서 마우스 클릭으로도 게임을 시작할 수 있게 합니다.
-window.addEventListener("click", () => {
-  if (gameState === "start") {
+// 시작 화면에서 PC 모드(터치패드 없음) 또는 모바일 모드(터치패드 있음)를 선택하고 시작합니다.
+function handleStartModeSelect(coords, isTouch) {
+  // 모바일 모드 버튼 클릭/터치
+  if (
+    coords.x >= modeButtons.mobile.x &&
+    coords.x <= modeButtons.mobile.x + modeButtons.mobile.width &&
+    coords.y >= modeButtons.mobile.y &&
+    coords.y <= modeButtons.mobile.y + modeButtons.mobile.height
+  ) {
+    isMobileMode = true;
     resetGame();
     gameState = "playing";
+    return;
   }
+
+  // PC 모드 버튼 클릭/터치
+  if (
+    coords.x >= modeButtons.pc.x &&
+    coords.x <= modeButtons.pc.x + modeButtons.pc.width &&
+    coords.y >= modeButtons.pc.y &&
+    coords.y <= modeButtons.pc.y + modeButtons.pc.height
+  ) {
+    isMobileMode = false;
+    resetGame();
+    gameState = "playing";
+    return;
+  }
+
+  // 버튼 외 영역 터치/클릭 시: 터치 이벤트면 모바일 모드, 마우스 클릭이면 PC 모드로 시작
+  isMobileMode = isTouch;
+  resetGame();
+  gameState = "playing";
+}
+
+// 모바일 터치 입력 처리 (화면 스크롤 및 확대 방지)
+function updateTouchControls(event) {
+  if (!isMobileMode || gameState !== "playing") return;
+
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+
+  const activeTouches = [];
+  for (let i = 0; i < event.touches.length; i++) {
+    const t = event.touches[i];
+    activeTouches.push({
+      x: (t.clientX - rect.left) * scaleX,
+      y: (t.clientY - rect.top) * scaleY,
+    });
+  }
+
+  const wasUp = touchButtons.up.active;
+  const hitPadding = 12; // 터치 조작 편의를 위한 히트 영역 확장
+
+  function isHit(btn) {
+    return activeTouches.some(
+      (pos) =>
+        pos.x >= btn.x - hitPadding &&
+        pos.x <= btn.x + btn.width + hitPadding &&
+        pos.y >= btn.y - hitPadding &&
+        pos.y <= btn.y + btn.height + hitPadding,
+    );
+  }
+
+  touchButtons.left.active = isHit(touchButtons.left);
+  touchButtons.right.active = isHit(touchButtons.right);
+  touchButtons.up.active = isHit(touchButtons.up);
+
+  keys.ArrowLeft = touchButtons.left.active;
+  keys.ArrowRight = touchButtons.right.active;
+
+  if (!wasUp && touchButtons.up.active) {
+    jump();
+  }
+}
+
+// 터치 이벤트 등록 (스크롤/확대 방지를 위해 passive: false 설정)
+canvas.addEventListener(
+  "touchstart",
+  (event) => {
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+    const coords = getCanvasCoordinates(event);
+    // 소리 버튼 터치 시 음소거 토글
+    if (isMuteButtonClicked(coords)) {
+      isMuted = !isMuted;
+      return;
+    }
+    if (gameState === "start") {
+      handleStartModeSelect(coords, true);
+      return;
+    }
+    if (gameState === "gameover") {
+      resetGame();
+      return;
+    }
+    updateTouchControls(event);
+  },
+  { passive: false },
+);
+
+canvas.addEventListener("touchmove", updateTouchControls, { passive: false });
+canvas.addEventListener("touchend", updateTouchControls, { passive: false });
+canvas.addEventListener("touchcancel", updateTouchControls, { passive: false });
+
+// PC 마우스로도 모바일 터치패드를 클릭 테스트할 수 있도록 지원
+let isMousePadDown = false;
+canvas.addEventListener("mousedown", (event) => {
+  const coords = getCanvasCoordinates(event);
+
+  // 소리 버튼 클릭 시 음소거 토글
+  if (isMuteButtonClicked(coords)) {
+    isMuted = !isMuted;
+    return;
+  }
+  if (gameState === "start") {
+    handleStartModeSelect(coords, false);
+    return;
+  }
+  if (gameState === "gameover") {
+    resetGame();
+    return;
+  }
+  if (!isMobileMode || gameState !== "playing") return;
+
+  isMousePadDown = true;
+  handleMousePadHit(coords, true);
 });
+
+window.addEventListener("mousemove", (event) => {
+  if (!isMobileMode || !isMousePadDown || gameState !== "playing") return;
+  const coords = getCanvasCoordinates(event);
+  handleMousePadHit(coords, true);
+});
+
+window.addEventListener("mouseup", () => {
+  if (!isMobileMode || !isMousePadDown) return;
+  isMousePadDown = false;
+  touchButtons.left.active = false;
+  touchButtons.right.active = false;
+  touchButtons.up.active = false;
+  keys.ArrowLeft = false;
+  keys.ArrowRight = false;
+});
+
+function handleMousePadHit(coords, isDown) {
+  const hitPadding = 8;
+  function isHit(btn) {
+    return (
+      coords.x >= btn.x - hitPadding &&
+      coords.x <= btn.x + btn.width + hitPadding &&
+      coords.y >= btn.y - hitPadding &&
+      coords.y <= btn.y + btn.height + hitPadding
+    );
+  }
+
+  if (isDown) {
+    const hitLeft = isHit(touchButtons.left);
+    const hitRight = isHit(touchButtons.right);
+    const hitUp = isHit(touchButtons.up);
+
+    touchButtons.left.active = hitLeft;
+    touchButtons.right.active = hitRight;
+    keys.ArrowLeft = hitLeft;
+    keys.ArrowRight = hitRight;
+
+    if (hitUp && !touchButtons.up.active) {
+      touchButtons.up.active = true;
+      jump();
+    } else if (!hitUp) {
+      touchButtons.up.active = false;
+    }
+  }
+}
 
 
 // =========================================
@@ -354,6 +543,9 @@ function resetGame() {
   Object.keys(keys).forEach((key) => {
     keys[key] = false;
   });
+  touchButtons.up.active = false;
+  touchButtons.left.active = false;
+  touchButtons.right.active = false;
   obstacles.forEach(resetObstacle);
   clouds[0].x = canvas.width * 0.15;
   clouds[1].x = canvas.width * 0.58;
@@ -692,10 +884,10 @@ function drawDebugInfo() {
   ctx.restore();
 }
 
-// 시작 화면(제목, 목표, 조작법, 시작 안내)을 그립니다.
+// 시작 화면(제목, 목표, 환경 선택 버튼, 조작법, 시작 안내)을 그립니다.
 function drawStartScreen() {
   ctx.save();
-  ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.68)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   ctx.textAlign = "center";
@@ -706,26 +898,106 @@ function drawStartScreen() {
   ctx.shadowOffsetX = 2;
   ctx.shadowOffsetY = 2;
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 48px sans-serif";
-  ctx.fillText("과제 피하기", canvas.width / 2, canvas.height / 2 - 70);
+  ctx.font = "bold 46px sans-serif";
+  ctx.fillText("과제 피하기", canvas.width / 2, canvas.height / 2 - 95);
 
   // 목표 한 줄: 과제를 피해 살아남으세요!
   ctx.shadowBlur = 4;
   ctx.fillStyle = "#e0e0e0";
   ctx.font = "20px sans-serif";
-  ctx.fillText("과제를 피해 살아남으세요!", canvas.width / 2, canvas.height / 2 - 15);
+  ctx.fillText("과제를 피해 살아남으세요!", canvas.width / 2, canvas.height / 2 - 45);
 
-  // 조작법 한 줄: 방향키, WASD
+  // 플레이 환경 선택 질문
   ctx.fillStyle = "#ffd34e";
-  ctx.font = "18px sans-serif";
-  ctx.fillText("조작법: 방향키, WASD", canvas.width / 2, canvas.height / 2 + 30);
+  ctx.font = "bold 18px sans-serif";
+  ctx.fillText("플레이 환경을 선택해 주세요", canvas.width / 2, canvas.height / 2 + 10);
 
-  // 아래쪽: 클릭 또는 아무 키나 눌러 시작 (작은 글씨, 깜빡임 효과)
+  // PC 모드 버튼
+  ctx.save();
+  ctx.fillStyle = "rgba(33, 43, 54, 0.85)";
+  ctx.strokeStyle = "#4da9e8";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(modeButtons.pc.x, modeButtons.pc.y, modeButtons.pc.width, modeButtons.pc.height, 10);
+  } else {
+    ctx.rect(modeButtons.pc.x, modeButtons.pc.y, modeButtons.pc.width, modeButtons.pc.height);
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 19px sans-serif";
+  ctx.fillText("💻 PC (키보드)", modeButtons.pc.x + modeButtons.pc.width / 2, modeButtons.pc.y + 28);
+  ctx.fillStyle = "#90caf9";
+  ctx.font = "13px sans-serif";
+  ctx.fillText("방향키 / WASD / Space", modeButtons.pc.x + modeButtons.pc.width / 2, modeButtons.pc.y + 50);
+
+  // 모바일 모드 버튼
+  ctx.fillStyle = "rgba(33, 43, 54, 0.85)";
+  ctx.strokeStyle = "#48bb78";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(modeButtons.mobile.x, modeButtons.mobile.y, modeButtons.mobile.width, modeButtons.mobile.height, 10);
+  } else {
+    ctx.rect(modeButtons.mobile.x, modeButtons.mobile.y, modeButtons.mobile.width, modeButtons.mobile.height);
+  }
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 19px sans-serif";
+  ctx.fillText("📱 모바일 (터치)", modeButtons.mobile.x + modeButtons.mobile.width / 2, modeButtons.mobile.y + 28);
+  ctx.fillStyle = "#a3e635";
+  ctx.font = "13px sans-serif";
+  ctx.fillText("화면 오른쪽 밑 터치패드", modeButtons.mobile.x + modeButtons.mobile.width / 2, modeButtons.mobile.y + 50);
+  ctx.restore();
+
+  // 조작법 한 줄
+  ctx.fillStyle = "#e0e0e0";
+  ctx.font = "15px sans-serif";
+  ctx.fillText("조작법: 방향키, WASD (모바일: 화면 터치 버튼)", canvas.width / 2, canvas.height / 2 + 105);
+
+  // 아래쪽: 깜빡임 안내 문구
   if (Math.floor(Date.now() / 500) % 2 === 0) {
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 16px sans-serif";
-    ctx.fillText("클릭 또는 아무 키나 눌러 시작", canvas.width / 2, canvas.height / 2 + 100);
+    ctx.fillText("모드를 선택하거나 아무 키나 눌러 시작", canvas.width / 2, canvas.height / 2 + 155);
   }
+
+  ctx.restore();
+}
+
+// 화면 오른쪽 밑에 불투명한 회색 오른쪽, 왼쪽, 위방향키 터치패드를 그립니다.
+function drawTouchControls() {
+  if (!isMobileMode || gameState !== "playing") return;
+
+  ctx.save();
+  const buttons = [touchButtons.left, touchButtons.right, touchButtons.up];
+
+  buttons.forEach((btn) => {
+    ctx.beginPath();
+    if (ctx.roundRect) {
+      ctx.roundRect(btn.x, btn.y, btn.width, btn.height, 10);
+    } else {
+      ctx.rect(btn.x, btn.y, btn.width, btn.height);
+    }
+
+    // 불투명한 회색 버튼 (터치 시 밝아지는 피드백)
+    ctx.fillStyle = btn.active ? "rgba(160, 160, 160, 0.85)" : "rgba(75, 85, 99, 0.75)";
+    ctx.fill();
+    ctx.strokeStyle = btn.active ? "#ffffff" : "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = btn.active ? 3 : 2;
+    ctx.stroke();
+
+    // 화살표 표시
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 26px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(btn.label, btn.x + btn.width / 2, btn.y + btn.height / 2);
+  });
 
   ctx.restore();
 }
@@ -746,23 +1018,54 @@ function playSound(sound) {
   }
 }
 
-// 화면 오른쪽 위에 음소거 상태를 작게 표시합니다.
+// 좌표가 음소거 버튼 영역 내에 있는지 검사합니다.
+function isMuteButtonClicked(coords) {
+  const padding = 6;
+  return (
+    coords.x >= muteButton.x - padding &&
+    coords.x <= muteButton.x + muteButton.width + padding &&
+    coords.y >= muteButton.y - padding &&
+    coords.y <= muteButton.y + muteButton.height + padding
+  );
+}
+
+// 화면 오른쪽 위에 터치 가능한 음소거 버튼을 표시합니다.
 function drawMuteStatus() {
   ctx.save();
-  ctx.textAlign = "right";
+
+  // 음소거 버튼 배경 (터치하기 쉬운 알약 버튼 형태)
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(muteButton.x, muteButton.y, muteButton.width, muteButton.height, 8);
+  } else {
+    ctx.rect(muteButton.x, muteButton.y, muteButton.width, muteButton.height);
+  }
+
+  ctx.fillStyle = isMuted ? "rgba(220, 53, 69, 0.4)" : "rgba(30, 41, 59, 0.55)";
+  ctx.fill();
+  ctx.strokeStyle = isMuted ? "rgba(239, 68, 68, 0.75)" : "rgba(255, 255, 255, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
   ctx.font = "bold 13px sans-serif";
   ctx.shadowColor = "rgba(0, 0, 0, 0.7)";
-  ctx.shadowBlur = 4;
+  ctx.shadowBlur = 3;
   ctx.shadowOffsetX = 1;
   ctx.shadowOffsetY = 1;
 
+  const centerX = muteButton.x + muteButton.width / 2;
+  const centerY = muteButton.y + muteButton.height / 2;
+
   if (isMuted) {
-    ctx.fillStyle = "#ff6b6b";
-    ctx.fillText("🔇 음소거 [M]", canvas.width - 18, 32);
+    ctx.fillStyle = "#ff7675";
+    ctx.fillText("🔇 음소거 [M]", centerX, centerY);
   } else {
-    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-    ctx.fillText("🔊 소리 [M]", canvas.width - 18, 32);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.fillText("🔊 소리 [M]", centerX, centerY);
   }
+
   ctx.restore();
 }
 
@@ -845,6 +1148,32 @@ function updateEffects(effects, duration, deltaSeconds) {
       effects.splice(index, 1);
     }
   }
+}
+
+// 마우스나 터치 좌표를 캔버스의 실제 크기(800x600)와 화면 렌더링 크기 비율에 맞춰 보정합니다.
+function getCanvasCoordinates(event) {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+
+  let clientX = 0;
+  let clientY = 0;
+
+  if (event.touches && event.touches.length > 0) {
+    clientX = event.touches[0].clientX;
+    clientY = event.touches[0].clientY;
+  } else if (event.changedTouches && event.changedTouches.length > 0) {
+    clientX = event.changedTouches[0].clientX;
+    clientY = event.changedTouches[0].clientY;
+  } else {
+    clientX = event.clientX || 0;
+    clientY = event.clientY || 0;
+  }
+
+  return {
+    x: (clientX - rect.left) * scaleX,
+    y: (clientY - rect.top) * scaleY,
+  };
 }
 
 
@@ -1175,6 +1504,9 @@ function gameLoop(timestamp) {
   drawStudents();
 
   drawPlayer();
+
+  // 모바일 모드 시 화면 오른쪽 밑에 불투명 회색 방향키 터치패드 그리기
+  drawTouchControls();
 
   // 충돌 판정에 사용하는 플레이어, 적, 회복 아이템, 보호막 아이템, 학생 장애물의 영역을 표시합니다.
   if (showDebug || showHitbox) {
