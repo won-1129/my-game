@@ -88,15 +88,15 @@ const controlKeyMap = {
   w: "ArrowUp",
 }; // WASD 입력을 방향키와 같은 조작으로 연결합니다.
 const obstacleRadius = 10; // 빨간 장애물 원의 반지름입니다.
-const obstacleCount = 9; // 화면에 나타날 장애물의 개수입니다.
-const obstacleIncreaseInterval = 10; // 장애물이 하나씩 늘어나는 점수 간격(초)입니다.
-const obstacleSpeedIncreaseInterval = 60; // 장애물 속도가 증가하는 간격(초)입니다.
+const obstacleCount = 10; // 화면에 나타날 기본 장애물의 개수입니다. (초반 템포 강화를 위해 9 -> 10)
+const obstacleIncreaseInterval = 7; // 장애물이 하나씩 늘어나는 간격(초)입니다. (2분 내 3분 수준 템포 도달을 위해 10초 -> 7초)
+const obstacleSpeedIncreaseInterval = 40; // 장애물 속도가 증가하는 간격(초)입니다. (기존 60초 -> 40초)
 const obstacleSpeedIncrease = 30; // 간격마다 더할 초당 낙하 속도입니다.
-const fastObstacleUnlockInterval = 30; // 빠른 장애물 출현량이 늘어나는 간격(초)입니다.
-const fastObstacleSpawnInterval = 10; // 빠른 장애물 출현 주기(초)입니다.
+const fastObstacleUnlockInterval = 20; // 빠른 장애물 출현량이 늘어나는 간격(초)입니다. (기존 30초 -> 20초)
+const fastObstacleSpawnInterval = 7; // 빠른 장애물 출현 주기(초)입니다. (기존 10초 -> 7초)
 const fastObstacleSpeed = 480; // 빠른 장애물의 초당 낙하 속도입니다.
-const obstacleMinSpeed = 90; // 장애물의 최소 초당 낙하 속도입니다.
-const obstacleMaxSpeed = 240; // 장애물의 최대 초당 낙하 속도입니다.
+const obstacleMinSpeed = 105; // 장애물의 최소 초당 낙하 속도입니다. (초반 루즈함 완화를 위해 90 -> 105)
+const obstacleMaxSpeed = 250; // 장애물의 최대 초당 낙하 속도입니다. (기존 240 -> 250)
 const recoveryItemRadius = 10; // 회복 아이템의 반지름입니다.
 const recoveryItemSpawnInterval = 5000; // 회복 아이템 생성 간격(밀리초)입니다.
 const recoveryItemSpawnCount = 2; // 한 번에 생성하는 회복 아이템 개수입니다.
@@ -104,16 +104,16 @@ const shieldItemRadius = 10; // 보호막 아이템의 반지름입니다.
 const shieldItemSpawnCount = 1; // 한 번에 생성하는 보호막 아이템 개수 (회복 아이템의 절반값)입니다.
 const shieldItemSpawnInterval = 10000; // 보호막 생성 간격 (출현 빈도를 절반으로 줄인 10초(10000밀리초)마다 1개씩 생성)입니다.
 
-// 60초 이후부터 30초마다 등장하는 지상 학생 장애물 설정입니다.
+// 40초 이후부터 20초마다 등장하는 지상 학생 장애물 설정입니다. (기존 60초/30초 -> 40초/20초)
 const studentWidth = 56; // 학생 무리의 가로 크기입니다.
 const studentHeight = 44; // 학생 무리의 세로 크기 (점프해야만 피할 수 있는 높이)입니다.
 const studentPixelSize = 4; // 도트 크기입니다.
-const studentSpeed = 510; // 지상을 가로질러 달리는 초당 속도 (기존 340의 1.5배)입니다.
-const studentUnlockTime = 60; // 출현 시작 시각 (60초 이후)입니다.
-const studentInterval = 30; // 출현 주기 (30초마다)입니다.
+const studentSpeed = 510; // 지상을 가로질러 달리는 초당 속도입니다.
+const studentUnlockTime = 40; // 출현 시작 시각 (40초 이후부터 출현)입니다.
+const studentInterval = 20; // 출현 주기 (20초마다)입니다.
 const studentWarningDuration = 1.3; // 출현 전 경고 표시 시간(초)입니다.
 const studentObstacles = []; // 현재 화면을 달리는 학생 장애물 목록입니다.
-let nextStudentSpawnTime = studentUnlockTime + 4 + Math.random() * 20; // 다음 학생 출현 시각(초)입니다.
+let nextStudentSpawnTime = studentUnlockTime + 2 + Math.random() * 14; // 다음 학생 출현 시각(초)입니다.
 let pendingStudentDirection = Math.random() < 0.5 ? 1 : -1; // 1: 왼쪽->오른쪽, -1: 오른쪽->왼쪽
 
 // 학생 도트 스프라이트 색상 및 달리기 애니메이션 프레임입니다.
@@ -352,7 +352,7 @@ function resetGame() {
   recoveryItems.length = 0;
   shieldItems.length = 0;
   studentObstacles.length = 0;
-  nextStudentSpawnTime = studentUnlockTime + 4 + Math.random() * 20;
+  nextStudentSpawnTime = studentUnlockTime + 2 + Math.random() * 14;
   pendingStudentDirection = Math.random() < 0.5 ? 1 : -1;
   explosions.length = 0;
   healEffects.length = 0;
@@ -904,10 +904,10 @@ function gameLoop(timestamp) {
         hit: false,
       });
 
-      // 다음 30초 주기 내의 랜덤 출현 시점 예약
+      // 다음 20초 주기 내의 랜덤 출현 시점 예약
       const periodIndex = Math.floor((elapsedSeconds - studentUnlockTime) / studentInterval);
       const nextPeriodStart = studentUnlockTime + (periodIndex + 1) * studentInterval;
-      nextStudentSpawnTime = nextPeriodStart + 3 + Math.random() * 22;
+      nextStudentSpawnTime = nextPeriodStart + 2 + Math.random() * 14;
       pendingStudentDirection = Math.random() < 0.5 ? 1 : -1;
     }
 
